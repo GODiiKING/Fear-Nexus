@@ -3,12 +3,10 @@
 // ==========================================
 // BACKGROUND MOVEMENT (CAMERA) CONTROLLERS
 // ==========================================
-
 function moveLeft() {
     grassArray[2].x -= 3840;
     grassArray[5].x -= 3840;
     grassArray[8].x -= 3840;
-
     grassArray = [grassArray[2], grassArray[0], grassArray[1], grassArray[5], grassArray[3], grassArray[4], grassArray[8], grassArray[6], grassArray[7]];
 }
 
@@ -16,7 +14,6 @@ function moveRight() {
     grassArray[0].x += 3840;
     grassArray[3].x += 3840;
     grassArray[6].x += 3840;
-
     grassArray = [grassArray[1], grassArray[2], grassArray[0], grassArray[4], grassArray[5], grassArray[3], grassArray[7], grassArray[8], grassArray[6]];
 }
 
@@ -24,7 +21,6 @@ function moveUp() {
     grassArray[6].y += 2160;
     grassArray[7].y += 2160;
     grassArray[8].y += 2160;
-
     grassArray = [grassArray[6], grassArray[7], grassArray[8], grassArray[0], grassArray[1], grassArray[2], grassArray[3], grassArray[4], grassArray[5]];
 }
 
@@ -32,125 +28,132 @@ function moveDown() {
     grassArray[0].y -= 2160;
     grassArray[1].y -= 2160;
     grassArray[2].y -= 2160;
-
     grassArray = [grassArray[3], grassArray[4], grassArray[5], grassArray[6], grassArray[7], grassArray[8], grassArray[0], grassArray[1], grassArray[2]];
 }
 
 // ==========================================
-// UI RENDER LOOP
+// HUD (only touches the DOM when a value actually changed)
 // ==========================================
-"use strict";
+const hudCache = {};
+function setHud(id, prop, value) {
+    const key = id + ":" + prop;
+    if (hudCache[key] === value) return;
+    hudCache[key] = value;
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (prop === "width") el.style.width = value;
+    else el.textContent = value;
+}
 
-// ==========================================
-// CENTRALIZED MASTER UI RENDER LOOP
-// ==========================================
 function updateUI() {
-    // Dynamically pull configuration targets from our main progression source
-    let statsSource = window.PlayerStats || { maxHealth: 100, maxMagic: 100, level: 1, souls: 0 };
+    const maxHealth = PlayerStats.maxHealth;
+    const maxMagic = PlayerStats.maxMagic;
+    const hp = player && player.hp !== undefined ? player.hp : maxHealth;
+    const mp = player && player.magic !== undefined ? player.magic : maxMagic;
 
-    // 1. Update Health Bar Display
-    let maxHealth = statsSource.maxHealth;
-    let currentHp = (player && player.hp !== undefined) ? player.hp : maxHealth;
-    let healthPercentage = (currentHp / maxHealth) * 100;
-    
-    let healthFill = document.getElementById('health-fill');
-    let healthText = document.getElementById('health-text');
-    
-    if (healthFill) healthFill.style.width = healthPercentage + '%';
-    if (healthText) healthText.innerText = currentHp + '/' + maxHealth;
-
-    // 2. Update Magic Bar Display
-    let maxMagic = statsSource.maxMagic;
-    let currentMagic = (player && player.magic !== undefined) ? player.magic : maxMagic;
-    let magicPercentage = (currentMagic / maxMagic) * 100;
-    
-    let magicFill = document.getElementById('magic-fill');
-    let magicText = document.getElementById('magic-text');
-    
-    if (magicFill) magicFill.style.width = magicPercentage + '%';
-    if (magicText) magicText.innerText = currentMagic + '/' + maxMagic;
-
-    // 3. Update Level/XP & Round Tracker Text Display
-    let xpText = document.getElementById('xp-text');
-    if (xpText) {
-        xpText.innerText = "Level " + (statsSource.level || 1);
-    }
-
-    // NEW: Dynamic round tracker update loop logic
-    let roundText = document.getElementById('round-text');
-    if (roundText && window.RoundManager) {
-        let currentRound = window.RoundManager.round;
-        let req = window.RoundManager.roundRequirements[currentRound];
-        
-        if (req === "boss") {
-            roundText.innerText = "ROUND " + currentRound + " (BOSS STAGE)";
-        } else {
-            roundText.innerText = "ROUND " + currentRound + " (" + window.RoundManager.killsThisRound + "/" + req + " Kills)";
-        }
-    }
-
-    // 4. Update Soul Tracker HUD Count Display
-    let soulsHUDCount = document.getElementById('hud-perks-count');
-    if (soulsHUDCount) {
-        soulsHUDCount.innerText = statsSource.souls !== undefined ? statsSource.souls : 0;
-    }
-
-    // 5. Update Ability Grid Action Icon Glows
-    for (let i = 1; i <= 6; i++) {
-        let abId = 'ab' + i;
-        let icon = document.getElementById(abId);
-        
-        if (icon && typeof abilitiesReady !== 'undefined' && abilitiesReady[abId]) {
-            icon.classList.remove('cooldown');
-            icon.classList.add('ready');
-        } else if (icon) {
-            icon.classList.remove('ready');
-            icon.classList.add('cooldown');
-        }
-    }
+    setHud("health-fill", "width", Math.min(100, (hp / maxHealth) * 100) + "%");
+    setHud("health-text", "text", Math.ceil(hp) + "/" + maxHealth);
+    setHud("magic-fill", "width", Math.min(100, (mp / maxMagic) * 100) + "%");
+    setHud("magic-text", "text", Math.ceil(mp) + "/" + maxMagic);
+    setHud("xp-text", "text", "Level " + PlayerStats.level);
+    setHud("xp-fill", "width", Math.min(100, (PlayerStats.xp / PlayerStats.xpToNext) * 100) + "%");
+    setHud("hud-perks-count", "text", String(Math.floor(PlayerStats.souls)));
+    updateRoundHud();
 }
 
 // ==========================================
-// PASSIVE REGENERATION SYSTEM (PERK HOOKS)
+// ROUND HUD (label, goal, kill progress / boss health)
 // ==========================================
+const ROUND_BAR_INNER_WIDTH = 308;   // CSS: 340 hud - 2*14 padding - 2 border - 2 bar border
+let lastRoundShown = 0;
+let lastKillsShown = -1;
+
+function updateRoundHud() {
+    if (!window.RoundManager) return;
+    const hud = document.getElementById("round-hud");
+    if (!hud) return;
+
+    const round = RoundManager.round;
+    const req = RoundManager.roundRequirements[round];
+    const isBoss = req === "boss";
+    let pct, text, goal;
+
+    if (isBoss) {
+        const boss = enemies.find((e) => e.isBoss && !e.optionalBoss && !e.dead);
+        goal = "⚠ BOSS ENCOUNTER";
+        if (boss) {
+            pct = Math.max(0, (boss.hp / boss.maxHp) * 100);
+            text = "BOSS  " + Math.max(0, Math.ceil(boss.hp)) + " / " + boss.maxHp;
+        } else {
+            pct = window.bossSpawnedThisRound ? 0 : 100;
+            text = window.bossSpawnedThisRound ? "BOSS DEFEATED" : "THE BOSS APPROACHES...";
+        }
+    } else {
+        const kills = Math.min(RoundManager.killsThisRound, req);
+        const left = req - kills;
+        goal = left > 0 ? "Defeat " + left + " more enem" + (left === 1 ? "y" : "ies") : "Round complete!";
+        pct = (kills / req) * 100;
+        text = kills + " / " + req;
+    }
+
+    setHud("round-label", "text", "ROUND " + round);
+    setHud("round-goal", "text", goal);
+    setHud("round-bar-text", "text", text);
+    setHud("round-bar-fill", "width", pct + "%");
+
+    const bar = document.getElementById("round-bar");
+    if (bar && hudCache["round-seg"] !== req) {
+        hudCache["round-seg"] = req;
+        bar.style.setProperty("--seg-w", isBoss ? "0px" : (ROUND_BAR_INNER_WIDTH / req) + "px");
+    }
+    if (hudCache["round-boss"] !== isBoss) {
+        hudCache["round-boss"] = isBoss;
+        hud.classList.toggle("boss", isBoss);
+    }
+
+    // animations: new round banner / kill pulse (restarted by toggling the class)
+    const kills = RoundManager.killsThisRound;
+    if (round !== lastRoundShown) {
+        lastRoundShown = round;
+        lastKillsShown = kills;
+        hud.classList.remove("pulse", "new-round"); void hud.offsetWidth; hud.classList.add("new-round");
+    } else if (kills > lastKillsShown) {
+        lastKillsShown = kills;
+        hud.classList.remove("pulse"); void hud.offsetWidth; hud.classList.add("pulse");
+    } else {
+        lastKillsShown = kills;
+    }
+}
+
+function resetHudCache() {
+    for (const k in hudCache) delete hudCache[k];
+    lastRoundShown = 0;
+    lastKillsShown = -1;
+}
+
+function showHudHints() { ["hud-hints", "round-hud"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.remove("hidden"); }); }
+function hideHudHints() { ["hud-hints", "round-hud"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }
+
+// ==========================================
+// PASSIVE REGENERATION (Celestial Vitality / Astral Attunement), once per 5 s of game time
+// ==========================================
+let passiveRegenTimer = 0;
+const PASSIVE_REGEN_TICKS = ticksFromSeconds(5);
 
 function runPassiveRegeneration() {
-    let statsSource = window.PlayerStats;
-    if (!statsSource || !player || gameOver) return;
+    if (!player || gameOver) return;
+    if (!(PlayerStats.healthRegen > 0 || PlayerStats.magicRegen > 0)) return;
 
-    // Check if either health or magic perks have active investments
-    if ((statsSource.healthRegen && statsSource.healthRegen > 0) || 
-        (statsSource.magicRegen && statsSource.magicRegen > 0)) {
-        
-        passiveRegenTimer++;
+    passiveRegenTimer++;
+    if (passiveRegenTimer < PASSIVE_REGEN_TICKS) return;
+    passiveRegenTimer = 0;
 
-        // Syncs with your update ticks (300 frames)
-        if (passiveRegenTimer >= 300) { 
-            passiveRegenTimer = 0;
-            let needsVisualRefresh = false;
-
-            // --- CELESTIAL VITALITY (HEALTH) ---
-            if (statsSource.healthRegen && statsSource.healthRegen > 0) {
-                let maxHp = statsSource.maxHealth || 100;
-                if (player.hp < maxHp) {
-                    player.hp = Math.min(maxHp, player.hp + statsSource.healthRegen);
-                    needsVisualRefresh = true;
-                }
-            }
-
-            // --- ASTRAL ATTUNEMENT (MAGIC) ---
-            if (statsSource.magicRegen && statsSource.magicRegen > 0) {
-                let maxMag = statsSource.maxMagic || 100;
-                if (player.magic < maxMag) {
-                    player.magic = Math.min(maxMag, player.magic + statsSource.magicRegen);
-                    needsVisualRefresh = true;
-                }
-            }
-
-            // Instantly sync the tube fill bars on screen if anything changed
-            if (needsVisualRefresh) {
-                updateUI();
-            }
-        }
+    if (PlayerStats.healthRegen > 0) {
+        const got = healPlayer(PlayerStats.healthRegen);
+        if (got > 0) Effects.text(PLAYER_CENTER.x - 40, PLAYER_CENTER.y - 80, "+" + Math.round(got), "#ff6b9d", 16);
+    }
+    if (PlayerStats.magicRegen > 0) {
+        const got = restoreMagic(PlayerStats.magicRegen);
+        if (got > 0) Effects.text(PLAYER_CENTER.x + 40, PLAYER_CENTER.y - 80, "+" + Math.round(got), "#33ccff", 16);
     }
 }

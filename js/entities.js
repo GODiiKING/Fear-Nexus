@@ -34,6 +34,11 @@ function Component(width, height, source, x, y, type, angle = 0) {
         ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
         ctx.rotate(this.angle);
 
+        if (this.glow) {
+            ctx.shadowColor = this.glow;
+            ctx.shadowBlur = 25;
+        }
+
         if (this.imageLoaded) {
             ctx.drawImage(this.image, -this.width / 2, -this.height / 2, this.width, this.height);
         }
@@ -135,4 +140,4 @@ function Component(width, height, source, x, y, type, angle = 0) {
 
         ctx.restore();
     };
-}
+}

@@ -3,6 +3,20 @@
 window.RoundManager = {
     round: 1,
     killsThisRound: 0,
+    asmodeusRoll: false,   // rolled at the start of every normal round
+
+    reset() {
+        this.round = 1;
+        this.killsThisRound = 0;
+        window.bossSpawnedThisRound = false;
+        window.asmodeusSpawnedThisRound = false;
+        this.rollAsmodeus();
+    },
+
+    rollAsmodeus() {
+        this.asmodeusRoll = Math.random() < BALANCE.asmodeus.chancePerRound;
+        window.asmodeusSpawnedThisRound = false;
+    },
 
     roundRequirements: {
         1: 5,
@@ -18,16 +32,14 @@ window.RoundManager = {
     },
 
     registerKill(isBoss) {
+        // FIX: Use NovelEngine instead of StoryManager
         if (window.NovelEngine && window.NovelEngine.isActive) {
             return;
         }
 
         if (this.roundRequirements[this.round] === "boss") {
             if (isBoss) {
-                window.bossesRemainingThisRound = Math.max(0, (window.bossesRemainingThisRound || 1) - 1);
-                if (window.bossesRemainingThisRound <= 0) {
-                    this.completeRound();
-                }
+                this.completeRound();
             }
             return;
         }
@@ -44,9 +56,9 @@ window.RoundManager = {
 
         this.killsThisRound = 0;
         window.bossSpawnedThisRound = false;
-        window.bossesRemainingThisRound = 0;
 
         this.round++;
+        this.rollAsmodeus();
 
         const incomingRoundScenes = {
             2: "scene2",
@@ -58,6 +70,7 @@ window.RoundManager = {
 
         let sceneKey = incomingRoundScenes[this.round] || null;
 
+        // FIX: Use NovelEngine instead of StoryManager
         if (
             sceneKey &&
             window.NovelEngine &&
@@ -76,12 +89,16 @@ window.RoundManager = {
 
         if (this.round > 10) {
             console.log("VICTORY! You have completed all the testing rounds!");
+
             const victoryPanel = document.getElementById("victory-panel");
             if (victoryPanel) {
                 victoryPanel.classList.remove("hidden");
             }
+            if (window.GameLoop) GameLoop.pause("victory");
             return;
         }
+
+        // The loop is resumed by NovelEngine.completeScene() through GameLoop
     },
 
     getEnemyMaxHP() {

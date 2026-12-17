@@ -520,27 +520,3 @@ canvas,
 ::-moz-selection {
     background: transparent;
 }
-
-/* ==========================================
-   UPGRADE/PERK LOCK & MAX STATES
-   (classes were already being toggled by JS but had no styling)
-   ========================================== */
-.reward-card .badge-rank,
-.reward-card .badge-cost {
-    position: static !important;   /* REMOVE absolute positioning */
-    display: block;
-    margin-top: 6px;
-    font-family: 'Lexend Exa', sans-serif;
-    font-size: 0.8rem;
-    font-weight: bold;
-    text-align: center;
-}
-
-.reward-card .badge-rank {
-    color: #ffffff;
-}
-
-.reward-card .badge-cost {
-    color: #ffffff;
-    opacity: 0.85;
-}

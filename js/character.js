@@ -26,32 +26,9 @@ let r = 0;
 let waitTime = 10;
 
 // ==========================================
-// INPUT HANDLING
+// PROJECTILES
+// (keyboard / mouse input is registered exactly once in script.js)
 // ==========================================
-function handleMovementPress(event) {
-    const key = event.keyCode;
-
-    if (key === 87) {
-        moveForward = true;
-    } else if (key === 83) {
-        moveBackwards = true;
-    }
-
-    if (key === 82 && gameOver) {
-        startGame();
-    }
-}
-
-function handleMovementRelease(event) {
-    let key = event.keyCode;
-
-    if (key === 87) {
-        moveForward = false;
-    } else if (key === 83) {
-        moveBackwards = false;
-    }
-}
-
 // SAFE SHARED ENGINE CORE: Triggers your exact working bullet logic
 function executeProjectileLaunch() {
     shootAnimationOver = false;
@@ -69,6 +46,7 @@ function executeProjectileLaunch() {
 
 function Shoot(event) {
     if (event.button === 0 && canShoot && !gameOver) {
+        abilitySystem.volley = "normal";   // a plain shot never feeds Lifesteal / Manasteal
         executeProjectileLaunch();
     }
 }
@@ -94,7 +72,6 @@ function playerShootAnimationFunction() {
 
         if (playerSprite === playerShootAnimation[2].src) {
             shootAnimationOver = true;
-            console.log("done");
         }
     } else {
         waitTime--;
@@ -109,4 +86,4 @@ function playerIdleAnimationFunction() {
     } else {
         waitTime--;
     }
-}
+}

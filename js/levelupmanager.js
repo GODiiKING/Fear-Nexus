@@ -1,443 +1,384 @@
 "use strict";
 
-/*
-==============================================================
- SINGLE SOURCE OF TRUTH: window.PlayerStats.souls
- Both the Perk Store and the Upgrade Store read/write through
- it — there is only one soul pool.
-==============================================================
-*/
+// ==========================================
+// STORES, PERKS, UPGRADES & LEVEL-UP
+// This file is the single source of truth for these systems.
+// (Older duplicates were moved to /legacy.)
+// ==========================================
 
-function refreshSoulHUDs() {
-    const souls = window.PlayerStats ? window.PlayerStats.souls : 0;
-    const perksHud = document.getElementById("hud-perks-count");
-    const upgradesHud = document.getElementById("hud-upgrades-count");
-    if (perksHud) perksHud.innerText = souls;
-    if (upgradesHud) upgradesHud.innerText = souls;
-}
-window.refreshSoulHUDs = refreshSoulHUDs;
-
+// ------------------------------------------
+// PERKS: permanent, survive death / restart (until the page is reloaded)
+// ------------------------------------------
 window.PerkManager = {
-    get souls() {
-        return window.PlayerStats ? window.PlayerStats.souls : 0;
-    },
-    set souls(val) {
-        if (window.PlayerStats) window.PlayerStats.souls = val;
-    },
+    get souls() { return PlayerStats.souls; },
 
     trees: {
         healthRegen: {
-            name: "Celestial Vitality",
-            desc: "Regenerate health passively over time",
-            cost: 100,
-            level: 0,
-            maxLevel: 16,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.healthRegen = this.level;
-            }
+            name: "Celestial Vitality", desc: "Regenerate health passively over time",
+            baseCost: 100, cost: 100, level: 0, maxLevel: 16,
+            effect(l) { return `+${l} HP every 5 s`; },
+            apply() { PlayerStats.healthRegen = this.level; }
         },
         magicRegen: {
-            name: "Astral Attunement",
-            desc: "Regenerate mana points over time",
-            cost: 100,
-            level: 0,
-            maxLevel: 16,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.magicRegen = this.level;
-            }
+            name: "Astral Attunement", desc: "Regenerate magic points over time",
+            baseCost: 100, cost: 100, level: 0, maxLevel: 16,
+            effect(l) { return `+${l} MP every 5 s`; },
+            apply() { PlayerStats.magicRegen = this.level; }
         },
         mobDamage: {
-            name: "Horde Cleaver",
-            desc: "Deal increased permanent strike damage to standard minions",
-            cost: 120,
-            level: 0,
-            maxLevel: 16,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.mobDamageBonus = this.level * 1;
-            }
+            name: "Horde Cleaver", desc: "Deal increased permanent strike damage to standard minions",
+            baseCost: 120, cost: 120, level: 0, maxLevel: 16,
+            effect(l) { return `+${l} damage vs minions`; },
+            apply() { PlayerStats.mobDamageBonus = this.level * 1; }
         },
         bossDamage: {
-            name: "Titan Slayer",
-            desc: "Deal increased permanent strike damage against catastrophic bosses",
-            cost: 150,
-            level: 0,
-            maxLevel: 16,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.bossDamageBonus = this.level * 2;
-            }
+            name: "Titan Slayer", desc: "Deal increased permanent strike damage against catastrophic bosses",
+            baseCost: 150, cost: 150, level: 0, maxLevel: 16,
+            effect(l) { return `+${l * 2} damage vs bosses`; },
+            apply() { PlayerStats.bossDamageBonus = this.level * 2; }
         },
         damageMitigation: {
-            name: "Cosmic Shell",
-            desc: "Permanently mitigate a percentage of incoming enemy damage",
-            cost: 150,
-            level: 0,
-            maxLevel: 10,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.damageMitigation = this.level * 0.05;
-            }
+            name: "Cosmic Shell", desc: "Permanently mitigate a percentage of incoming enemy damage",
+            baseCost: 150, cost: 150, level: 0, maxLevel: 10,
+            effect(l) { return `-${l * 5}% damage taken`; },
+            apply() { PlayerStats.damageMitigation = this.level * 0.05; }
         },
         cooldownReduction: {
-            name: "Time Warp",
-            desc: "Accelerate cosmic ability reload frequencies",
-            cost: 200,
-            level: 0,
-            maxLevel: 10,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.cooldownReduction = this.level * 0.05;
-
-                // Restart the ability regen interval immediately so the
-                // faster cooldown is felt on the very next purchase, not
-                // after the old 10s interval happens to cycle first.
-                if (window.abilitySystem && typeof window.abilitySystem.applyCooldownReduction === "function") {
-                    window.abilitySystem.applyCooldownReduction();
-                }
-            }
+            name: "Time Warp", desc: "Accelerate cosmic ability reload frequencies",
+            baseCost: 200, cost: 200, level: 0, maxLevel: 10,
+            effect(l) { return `-${l * 5}% ability / Astra cooldowns`; },
+            apply() { PlayerStats.cooldownReduction = this.level * 0.05; }
         },
         xpGain: {
-            name: "Starlight Wisdom",
-            desc: "Amplify total combat experience acquisition values",
-            cost: 120,
-            level: 0,
-            maxLevel: 10,
-            apply() {
-                if (window.PlayerStats) window.PlayerStats.xpMultiplier = 1 + (this.level * 0.05);
-            }
+            name: "Starlight Wisdom", desc: "Amplify total combat experience acquisition values",
+            baseCost: 120, cost: 120, level: 0, maxLevel: 10,
+            effect(l) { return `+${l * 5}% experience`; },
+            apply() { PlayerStats.xpMultiplier = 1 + this.level * 0.05; }
         }
     },
 
-    addSouls(amount) {
-        if (window.PlayerStats && typeof window.PlayerStats.addSouls === "function") {
-            window.PlayerStats.addSouls(amount);
-        } else {
-            this.souls += amount;
-        }
-        window.PerkStoreManager.updateUI();
+    /** Re-applies every purchased rank to PlayerStats (used after PlayerStats.resetRun()). */
+    applyAll() {
+        Object.values(this.trees).forEach((t) => t.apply());
     },
 
-    buy(treeName) {
-        let tree = this.trees[treeName];
-        if (!tree) return;
+    canBuy(key) {
+        const t = this.trees[key];
+        return !!t && t.level < t.maxLevel && PlayerStats.canAfford(t.cost);
+    },
 
-        if (this.souls >= tree.cost && tree.level < tree.maxLevel) {
-            this.souls -= tree.cost;
-            tree.level++;
-            tree.apply();
-            tree.cost = Math.floor(tree.cost * 1.25);
+    affordable() {
+        return Object.keys(this.trees).filter((k) => this.canBuy(k)).map((k) => this.trees[k].name);
+    },
 
-            if (window.PlayerStats && typeof window.PlayerStats.renderSoulCounter === "function") {
-                window.PlayerStats.renderSoulCounter();
-            }
-
-            window.PerkStoreManager.updateUI();
-
-            if (window.UpgradeManager && typeof window.UpgradeManager.updateStoreUI === "function") {
-                window.UpgradeManager.updateStoreUI();
-            }
-
-            console.log(`[PERK PURCHASED] ${tree.name} upgraded to rank ${tree.level}`);
-        } else {
-            console.log("Not enough souls available or perk maxed out.");
-        }
+    buy(key) {
+        const t = this.trees[key];
+        if (!t) return { ok: false, reason: "unknown" };
+        if (t.level >= t.maxLevel) return { ok: false, reason: "maxed" };
+        if (!PlayerStats.spendSouls(t.cost)) return { ok: false, reason: "souls", need: t.cost };
+        t.level++;
+        t.apply();
+        t.cost = Math.floor(t.cost * 1.25);
+        return { ok: true };
     }
 };
 
+// ------------------------------------------
+// PERK STORE UI
+// ------------------------------------------
 window.PerkStoreManager = {
-    open() {
-        const panel = document.getElementById("perk-panel");
-        if (panel) panel.classList.remove("hidden");
+    toggleStore() { StoreRouter.toggle("perk"); },
+    open() { StoreRouter.open("perk"); },
+    close() { StoreRouter.close(); },
 
-        if (typeof GameArea !== "undefined" && GameArea.interval) {
-            clearInterval(GameArea.interval);
-            console.log("[PERK STORE OPEN] Game paused.");
+    buyPerk(key) {
+        const t = PerkManager.trees[key];
+        const res = PerkManager.buy(key);
+        const card = document.getElementById("card-" + key);
+        if (res.ok) {
+            AudioManager.sfx("purchase");
+            Notifier.toast(`${t.name} → rank ${t.level}`, "good");
+            StoreRouter.pulse(card, "purchase-flash");
+        } else if (res.reason === "souls") {
+            AudioManager.sfx("deny");
+            Notifier.toast(`Not enough Souls (need ${res.need})`, "bad");
+            StoreRouter.pulse(card, "deny-shake");
+        } else if (res.reason === "maxed") {
+            AudioManager.sfx("deny");
+            Notifier.toast(`${t.name} is already at max rank`, "bad");
+            StoreRouter.pulse(card, "deny-shake");
         }
-
         this.updateUI();
     },
 
-    toggleStore() {
-        const panel = document.getElementById("perk-panel");
-        if (panel) {
-            if (panel.classList.contains("hidden")) {
-                this.open();
-            } else {
-                this.close();
-            }
-        }
-    },
-
-    buyPerk(treeName) {
-        window.PerkManager.buy(treeName);
-    },
-
-    close() {
-        const panel = document.getElementById("perk-panel");
-        if (panel) panel.classList.add("hidden");
-
-        if (typeof GameArea !== "undefined") {
-            clearInterval(GameArea.interval);
-            GameArea.interval = setInterval(updateGameArea, 20);
-            console.log("[PERK STORE CLOSED] Game resumed.");
-        }
-    },
-
     updateUI() {
-        refreshSoulHUDs();
-
-        Object.keys(window.PerkManager.trees).forEach(key => {
-            const tree = window.PerkManager.trees[key];
-            const costBadge = document.getElementById(`cost-${key}`);
-            const levelText = document.getElementById(`level-${key}`);
-            const cardElement = document.getElementById(`card-${key}`);
-            const isMaxed = tree.level >= tree.maxLevel;
-
-            if (costBadge) {
-                costBadge.innerText = isMaxed ? "MAXED" : `${tree.cost} Souls`;
+        const souls = document.getElementById("perk-souls");
+        if (souls) souls.textContent = Math.floor(PlayerStats.souls);
+        for (const key in PerkManager.trees) {
+            const t = PerkManager.trees[key];
+            const lvl = document.getElementById("level-" + key);
+            const cost = document.getElementById("cost-" + key);
+            const eff = document.getElementById("effect-" + key);
+            const card = document.getElementById("card-" + key);
+            if (lvl) lvl.textContent = `Rank: ${t.level}/${t.maxLevel}`;
+            if (eff) eff.textContent = t.level > 0 ? `Now: ${t.effect(t.level)}` : `Per rank: ${t.effect(1)}`;
+            const maxed = t.level >= t.maxLevel;
+            if (cost) cost.textContent = maxed ? "MAXED" : `${t.cost} Souls`;
+            if (card) {
+                card.classList.toggle("state-owned", maxed);
+                card.classList.toggle("state-available", !maxed && PlayerStats.canAfford(t.cost));
+                card.classList.toggle("state-unaffordable", !maxed && !PlayerStats.canAfford(t.cost));
             }
-            if (levelText) {
-                levelText.innerText = `Rank: ${tree.level}/${tree.maxLevel}`;
-            }
-            if (cardElement) {
-                cardElement.classList.toggle("maxed-perk", isMaxed);
-            }
-        });
+        }
     }
 };
 
+// ------------------------------------------
+// LEVEL-UP (forced choice, may be queued several times)
+// ------------------------------------------
 window.LevelUpManager = {
-    open() {
-        const panel = document.getElementById("levelup-panel");
-        if (panel) panel.classList.remove("hidden");
+    pending: 0,
+    isOpen: false,
 
-        if (typeof GameArea !== "undefined" && GameArea.interval) {
-            clearInterval(GameArea.interval);
-            console.log("[GAME PAUSED] Loop stopped.");
-        }
+    queue() {
+        this.pending++;
+        if (!this.isOpen) this._show();
+    },
+
+    _show() {
+        this.isOpen = true;
+        if (window.StoreRouter) StoreRouter.close(true);
+        document.getElementById("levelup-panel").classList.remove("hidden");
+        GameLoop.pause("levelup");
+    },
+
+    _choiceMade() {
+        this.pending = Math.max(0, this.pending - 1);
+        if (this.pending > 0) return;     // another level is waiting, keep the panel
+        this.close();
+    },
+
+    close() {
+        this.isOpen = false;
+        this.pending = 0;
+        document.getElementById("levelup-panel").classList.add("hidden");
+        GameLoop.resume("levelup");
     },
 
     chooseHealth() {
-        console.log("Vitality pool expanded plus 20 points");
-        if (typeof PlayerStats !== "undefined") {
-            PlayerStats.increaseHealth();
-        }
-        this.close();
+        if (!this.isOpen) return;
+        PlayerStats.increaseHealth();
+        Effects.text(PLAYER_CENTER.x, PLAYER_CENTER.y - 90, "MAX HEALTH +20", "#ff6b9d", 22);
+        AudioManager.sfx("ui-click");
+        this._choiceMade();
     },
 
     chooseMagic() {
-        console.log("Mana reservoir expanded plus 20 points");
-        if (typeof PlayerStats !== "undefined") {
-            PlayerStats.increaseMagic();
-        }
-        this.close();
+        if (!this.isOpen) return;
+        PlayerStats.increaseMagic();
+        Effects.text(PLAYER_CENTER.x, PLAYER_CENTER.y - 90, "MAX MAGIC +20", "#33ccff", 22);
+        AudioManager.sfx("ui-click");
+        this._choiceMade();
     },
 
-    close() {
-        const panel = document.getElementById("levelup-panel");
-        if (panel) panel.classList.add("hidden");
-
-        if (typeof enemies !== "undefined") {
-            enemies.forEach(enemy => {
-                enemy.lastHitTime = Date.now();
-            });
-        }
-
-        if (typeof GameArea !== "undefined") {
-            clearInterval(GameArea.interval);
-            GameArea.interval = setInterval(updateGameArea, 20);
-            console.log("[GAME RESUMED] Timers reset and loop restarted.");
-        }
+    reset() {
+        this.pending = 0;
+        this.isOpen = false;
+        const p = document.getElementById("levelup-panel");
+        if (p) p.classList.add("hidden");
     }
 };
 
+// ------------------------------------------
+// UPGRADES: run-only mechanics bought with Souls
+// ------------------------------------------
 window.UpgradeManager = {
-    upgrades: {
+    owned: {},
+
+    defs: {
         lifesteal: {
-            name: "LIFESTEAL",
-            cost: 100,
-            level: 0,
-            maxLevel: 1,
-            requirement: () => !!(window.PlayerStats && window.PlayerStats.healthKills >= 2),
-            apply() {
-                window.hasLifesteal = true;
-                console.log("Lifesteal unlocked");
-            }
+            name: "LIFESTEAL", cost: 150,
+            desc: "Kills made with health abilities (key 1) have a chance to restore your health",
+            reqText: () => `Defeat ${BALANCE.killsToUnlockSteal} enemies with Ability 1 (${Math.min(PlayerStats.healthKills, BALANCE.killsToUnlockSteal)}/${BALANCE.killsToUnlockSteal})`,
+            unlocked: () => PlayerStats.healthKills >= BALANCE.killsToUnlockSteal
         },
         manasteal: {
-            name: "MANASTEAL",
-            cost: 100,
-            level: 0,
-            maxLevel: 1,
-            requirement: () => !!(window.PlayerStats && window.PlayerStats.magicKills >= 2),
-            apply() {
-                window.hasManasteal = true;
-                console.log("Manasteal unlocked");
-            }
+            name: "MANASTEAL", cost: 150,
+            desc: "Kills made with magic abilities (key 2) have a chance to replenish your magic",
+            reqText: () => `Defeat ${BALANCE.killsToUnlockSteal} enemies with Ability 2 (${Math.min(PlayerStats.magicKills, BALANCE.killsToUnlockSteal)}/${BALANCE.killsToUnlockSteal})`,
+            unlocked: () => PlayerStats.magicKills >= BALANCE.killsToUnlockSteal
         },
         revival: {
-            name: "REVIVAL",
-            cost: 150,
-            level: 0,
-            maxLevel: 1,
-            requirement: () => !!(window.RoundManager && window.RoundManager.round >= 1),
-            apply() {
-                window.hasRevival = true;
-                window.revivalConsumed = false;
-                console.log("Revival safety shield ready");
-            }
+            name: "REVIVAL", cost: 250,
+            desc: "One automatic resurrection at half health when your health hits zero",
+            reqText: () => "", unlocked: () => true
         },
         sanguineAura: {
-            name: "SANGUINE AURA",
-            cost: 200,
-            level: 0,
-            maxLevel: 1,
-            requirement: () => !!window.hasLifesteal,
-            apply() {
-                window.hasSanguineAura = true;
-                console.log("Sanguine Aura passive activated");
-            }
+            name: "SANGUINE AURA", cost: 200,
+            desc: "Every second cast of the health ability releases a blood aura that damages nearby enemies",
+            reqText: () => "Requires Lifesteal", unlocked: () => UpgradeManager.has("lifesteal")
         },
         manaZone: {
-            name: "MANA ZONE",
-            cost: 200,
-            level: 0,
-            maxLevel: 1,
-            requirement: () => !!window.hasManasteal,
-            apply() {
-                window.hasManaZone = true;
-                console.log("Mana Zone field presence activated");
-            }
+            name: "MANA ZONE", cost: 200,
+            desc: "Standing still for three seconds opens a field that fires automatic bolts at nearby enemies",
+            reqText: () => "Requires Manasteal", unlocked: () => UpgradeManager.has("manasteal")
         },
         astra: {
-            name: "ASTRA",
-            cost: 250,
-            level: 0,
-            maxLevel: 1,
-            requirement: () => !!(window.RoundManager && window.RoundManager.round >= 2),
-            apply() {
-                window.hasAstra = true;
-                console.log("Astra cosmic alignment unlocked");
-            }
+            name: "ASTRA", cost: 300,
+            desc: `Unlocks your powerful LEFT-CLICK special attack: a piercing celestial beam. No magic cost, just a ${BALANCE.astra.cooldownSeconds}s cooldown`,
+            reqText: () => "Reach Round 2", unlocked: () => RoundManager.round >= 2
         },
         asmodeus: {
-    name: "ASMODEUS",
-    cost: 300,
-    level: 0,
-    maxLevel: 1,
-    requirement: () => !!(window.PlayerStats && window.PlayerStats.kills >= 10),
-    apply() {
-        window.hasAsmodeus = true;
-        console.log("Asmodeus pact initialized");
-
-        // Buying the pact should visibly summon him, not just quietly
-        // enable a background chance check.
-        if (typeof window.spawnAsmodeusBoss === "function") {
-            window.spawnAsmodeusBoss();
-        }
-    }
-}
-    },
-
-    open() {
-        const panel = document.getElementById("upgrade-panel");
-        if (panel) panel.classList.remove("hidden");
-
-        if (typeof GameArea !== "undefined" && GameArea.interval) {
-            clearInterval(GameArea.interval);
-            console.log("[UPGRADE STORE OPEN] Game paused.");
-        }
-
-        this.updateStoreUI();
-    },
-
-    toggleStore() {
-        const panel = document.getElementById("upgrade-panel");
-        if (panel) {
-            if (panel.classList.contains("hidden")) {
-                this.open();
-            } else {
-                this.close();
-            }
+            name: "ASMODEUS", cost: 300,
+            desc: "Grants a permanent chance for an optional boss to appear, rewarding an instant level up upon victory",
+            reqText: () => `Defeat ${BALANCE.killsToUnlockAsmodeus} enemies (${Math.min(PlayerStats.kills, BALANCE.killsToUnlockAsmodeus)}/${BALANCE.killsToUnlockAsmodeus})`,
+            unlocked: () => PlayerStats.kills >= BALANCE.killsToUnlockAsmodeus
         }
     },
 
-    selectUpgrade(upgradeKey) {
-        const upgrade = this.upgrades[upgradeKey];
-        if (!upgrade) return;
+    has(id) { return !!this.owned[id]; },
 
-        if (!upgrade.requirement()) {
-            console.log(`[LOCKED] ${upgrade.name} requirement not yet met.`);
+    state(id) {
+        const d = this.defs[id];
+        if (this.has(id)) return "owned";
+        if (!d.unlocked()) return "locked";
+        return PlayerStats.canAfford(d.cost) ? "available" : "unaffordable";
+    },
+
+    affordable() {
+        return Object.keys(this.defs).filter((id) => this.state(id) === "available").map((id) => this.defs[id].name);
+    },
+
+    resetRun() {
+        this.owned = {};
+        this.render();
+    },
+
+    toggleStore() { StoreRouter.toggle("upgrade"); },
+    open() { StoreRouter.open("upgrade"); },
+    close() { StoreRouter.close(); },
+
+    selectUpgrade(id) {
+        const d = this.defs[id];
+        if (!d) return;
+        const card = document.getElementById("upgrade-card-" + id);
+        const st = this.state(id);
+
+        if (st === "owned") { AudioManager.sfx("deny"); Notifier.toast(`${d.name} is already active`, "bad"); StoreRouter.pulse(card, "deny-shake"); return; }
+        if (st === "locked") { AudioManager.sfx("deny"); Notifier.toast(`Locked: ${d.reqText()}`, "bad"); StoreRouter.pulse(card, "deny-shake"); return; }
+        if (!PlayerStats.spendSouls(d.cost)) {
+            AudioManager.sfx("deny");
+            Notifier.toast(`Not enough Souls (need ${d.cost})`, "bad");
+            StoreRouter.pulse(card, "deny-shake");
             return;
         }
 
-        const pool = window.PlayerStats;
-        if (!pool) {
-            console.error("PlayerStats not available - cannot process purchase.");
-            return;
-        }
-
-        if (pool.souls >= upgrade.cost && upgrade.level < upgrade.maxLevel) {
-            pool.souls -= upgrade.cost;
-            upgrade.level++;
-
-            upgrade.apply();
-
-            if (typeof pool.renderSoulCounter === "function") {
-                pool.renderSoulCounter();
-            }
-
-            this.updateStoreUI();
-            if (window.PerkStoreManager && typeof window.PerkStoreManager.updateUI === "function") {
-                window.PerkStoreManager.updateUI();
-            }
-
-            console.log(`[UPGRADE PURCHASED] ${upgrade.name} -> rank ${upgrade.level}`);
-        } else if (upgrade.level >= upgrade.maxLevel) {
-            console.log(`${upgrade.name} is already unlocked.`);
-        } else {
-            console.log("Not enough souls to purchase this upgrade.");
-        }
+        this.owned[id] = true;
+        AudioManager.sfx("purchase");
+        Notifier.toast(`${d.name} acquired`, "good");
+        Effects.text(PLAYER_CENTER.x, PLAYER_CENTER.y - 100, d.name, "#ffc048", 24);
+        this.render();
+        StoreRouter.pulse(document.getElementById("upgrade-card-" + id), "purchase-flash");
+        if (id === "astra") abilitySystem.updateAstraHud();
     },
 
-    close() {
-        const panel = document.getElementById("upgrade-panel");
-        if (panel) panel.classList.add("hidden");
-
-        if (typeof GameArea !== "undefined") {
-            clearInterval(GameArea.interval);
-            GameArea.interval = setInterval(updateGameArea, 20);
-            console.log("[UPGRADE STORE CLOSED] Game resumed.");
-        }
+    consumeRevival() {
+        if (!this.has("revival")) return false;
+        delete this.owned.revival;
+        this.render();
+        return true;
     },
 
-    updateStoreUI() {
-        refreshSoulHUDs();
+    render() {
+        const box = document.getElementById("upgrade-cards-container");
+        if (!box) return;
+        const souls = document.getElementById("upgrade-souls");
+        if (souls) souls.textContent = Math.floor(PlayerStats.souls);
 
-        Object.keys(this.upgrades).forEach(key => {
-            const upgrade = this.upgrades[key];
-            const costBadge = document.getElementById(`cost-${key}`);
-            const levelText = document.getElementById(`level-${key}`);
-            const cardElement = document.getElementById(`card-${key}`);
-
-            const isMaxed = upgrade.level >= upgrade.maxLevel;
-            const meetsRequirement = upgrade.requirement();
-
-            if (costBadge) {
-                if (isMaxed) costBadge.innerText = "UNLOCKED";
-                else if (!meetsRequirement) costBadge.innerText = "LOCKED";
-                else costBadge.innerText = `${upgrade.cost} Souls`;
+        Object.keys(this.defs).forEach((id) => {
+            const d = this.defs[id];
+            let card = document.getElementById("upgrade-card-" + id);
+            if (!card) {
+                card = document.createElement("div");
+                card.id = "upgrade-card-" + id;
+                card.className = "reward-card";
+                card.addEventListener("click", () => this.selectUpgrade(id));
+                card.innerHTML =
+                    `<h2 class="reward-title"></h2><p class="reward-desc"></p>` +
+                    `<div class="card-status"></div><div class="badge card-cost"></div>`;
+                card.querySelector(".reward-title").textContent = d.name;
+                card.querySelector(".reward-desc").textContent = d.desc;
+                box.appendChild(card);
             }
-
-            if (levelText) {
-                levelText.innerText = `Rank: ${upgrade.level}/${upgrade.maxLevel}`;
-            }
-
-            if (cardElement) {
-                cardElement.classList.toggle("maxed-perk", isMaxed);
-                cardElement.classList.toggle("locked-upgrade", !isMaxed && !meetsRequirement);
-            }
+            const st = this.state(id);
+            ["owned", "locked", "available", "unaffordable"].forEach((s) => card.classList.toggle("state-" + s, s === st));
+            const status = card.querySelector(".card-status");
+            const cost = card.querySelector(".card-cost");
+            if (st === "owned") { status.textContent = "ACTIVE"; cost.textContent = "Purchased"; }
+            else if (st === "locked") { status.textContent = "🔒 " + d.reqText(); cost.textContent = `${d.cost} Souls`; }
+            else { status.textContent = st === "available" ? "Ready to buy" : "Not enough Souls"; cost.textContent = `${d.cost} Souls`; }
         });
     }
 };
 
-refreshSoulHUDs();
-window.UpgradeManager.updateStoreUI();
-window.PerkStoreManager.updateUI();
+// ------------------------------------------
+// STORE ROUTER: the only code that opens / closes the stores
+//   Z -> Upgrade Store, X -> Perk Store. Pressing the other key switches directly.
+//   The loop is paused with the reason "store" for as long as ANY store is open;
+//   switching never releases it, so it can never unpause by accident.
+// ------------------------------------------
+window.StoreRouter = {
+    current: null,   // null | "upgrade" | "perk"
+
+    panels: { upgrade: "upgrade-panel", perk: "perk-panel" },
+
+    canInteract() {
+        return !gameOver && !NovelEngine.isActive && !LevelUpManager.isOpen &&
+            !GameLoop.has("pause") && !GameLoop.has("victory");
+    },
+
+    isOpen() { return this.current !== null; },
+
+    toggle(kind) {
+        if (!this.canInteract()) return;
+        if (this.current === kind) this.close();
+        else this.open(kind);
+    },
+
+    open(kind) {
+        if (!this.panels[kind] || !this.canInteract()) return;
+        const switching = this.current !== null && this.current !== kind;
+        Object.keys(this.panels).forEach((k) => {
+            document.getElementById(this.panels[k]).classList.toggle("hidden", k !== kind);
+        });
+        this.current = kind;
+        GameLoop.pause("store");
+        const panel = document.getElementById(this.panels[kind]);
+        panel.classList.remove("panel-in"); void panel.offsetWidth; panel.classList.add("panel-in");
+        this.refresh();
+        AudioManager.sfx(switching ? "ui-click" : "ui-open");
+        if (window.Notifier) Notifier.onStoreChanged();
+    },
+
+    /** silent = true when another system takes over (dialogue / level-up / new run). */
+    close(silent) {
+        if (this.current === null) return;
+        Object.keys(this.panels).forEach((k) => document.getElementById(this.panels[k]).classList.add("hidden"));
+        this.current = null;
+        GameLoop.resume("store");
+        if (!silent) AudioManager.sfx("ui-close");
+        if (window.Notifier) Notifier.onStoreChanged();
+    },
+
+    refresh() {
+        if (this.current === "upgrade") UpgradeManager.render();
+        if (this.current === "perk") PerkStoreManager.updateUI();
+    },
+
+    pulse(el, cls) {
+        if (!el) return;
+        el.classList.remove("purchase-flash", "deny-shake");
+        void el.offsetWidth;
+        el.classList.add(cls);
+    }
+};

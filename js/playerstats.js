@@ -1,115 +1,110 @@
+"use strict";
+
 // ==========================================
 // FEAR NEXUS UNIFIED PROGRESSION SYSTEM
+// Single source of truth for level, xp, souls, max health / magic and perk bonuses.
+// (player.hp / player.magic hold the *current* values.)
 // ==========================================
 
 window.PlayerStats = {
-    // IN RUN PROGRESSION TARGETS
+    // ---- RUN PROGRESSION (reset on every new run) ----
     level: 1,
     xp: 0,
-    xpToNext: 20, // Baseline target requirement for first tier shift
-    souls: 0,
-
-    // CORE PLAYER STATS
+    xpToNext: 20,
     maxHealth: 100,
     maxMagic: 100,
+    kills: 0,
+    healthKills: 0,   // kills made with a volley from ability 1 (health ability)
+    magicKills: 0,    // kills made with a volley from ability 2 (magic ability)
 
-    // METAGAME PERK TRACKERS
-    healthRegen: 0,
-    magicRegen: 0,
-    damageMitigation: 0,
-    cooldownReduction: 0,
-    moveSpeedBonus: 0,
-    attackSpeedBonus: 0,
+    // ---- PERSISTENT CURRENCY / PERK BONUSES (survive a restart, see PerkManager) ----
+    souls: 0,
+    healthRegen: 0,        // HP per 5 seconds
+    magicRegen: 0,         // magic per 5 seconds
+    damageMitigation: 0,   // 0..1
+    cooldownReduction: 0,  // 0..1
+    mobDamageBonus: 0,
+    bossDamageBonus: 0,
+    xpMultiplier: 1,
 
-    // Kill counters used by UpgradeManager.requirement()
-    healthKills: 0,   // kills scored via the HP-cost (square) ability -> Lifesteal
-    magicKills: 0,    // kills scored via the magic-cost (triangle) ability -> Manasteal
-    kills: 0,         // ALL kills, any source -> Asmodeus (PlayerStats.kills >= 10)
+    /** Resets only what belongs to a single run. Souls and perk bonuses are kept. */
+    resetRun() {
+        this.level = 1;
+        this.xp = 0;
+        this.xpToNext = 20;
+        this.maxHealth = 100;
+        this.maxMagic = 100;
+        this.kills = 0;
+        this.healthKills = 0;
+        this.magicKills = 0;
+        this.renderXpBar();
+        this.renderSoulCounter();
+    },
 
-    /**
-     * Increments run experience points and handles leveling thresholds
-     * @param {number} amount - The quantity of experience earned
-     */
     addXP(amount) {
-        this.xp = this.xp + amount;
-
+        this.xp += amount * (this.xpMultiplier || 1);
         while (this.xp >= this.xpToNext) {
-            this.level++;
-            this.xp = this.xp - this.xpToNext;
-            this.xpToNext = Math.floor(this.xpToNext * 1.5);
-
-            if (typeof LevelUpManager !== "undefined" && typeof LevelUpManager.open === "function") {
-                LevelUpManager.open();
-            } else {
-                console.log("[LEVEL UP] Character reached Level " + this.level + " but LevelUpManager.open() is not built yet.");
-            }
+            this.xp -= this.xpToNext;
+            this._gainLevel();
         }
-
         this.renderXpBar();
     },
 
-    /**
-     * Collects persistent currency drops from defeated entities
-     * @param {number} amount - The number of souls harvested
-     */
+    /** Used by rewards that grant an instant level (Asmodeus). */
+    grantLevel() {
+        this._gainLevel();
+        this.renderXpBar();
+    },
+
+    _gainLevel() {
+        this.level++;
+        this.xpToNext = Math.floor(this.xpToNext * 1.5);
+        if (window.AudioManager) AudioManager.sfx("levelup");
+        if (window.LevelUpManager) LevelUpManager.queue();
+    },
+
     addSouls(amount) {
-        this.souls = this.souls + amount;
+        this.souls += amount;
+        this._soulsChanged();
+    },
 
+    canAfford(cost) { return this.souls >= cost; },
+
+    /** Deducts souls. Returns false (and changes nothing) if the balance is too low. */
+    spendSouls(cost) {
+        if (cost < 0 || this.souls < cost) return false;
+        this.souls -= cost;
+        this._soulsChanged();
+        return true;
+    },
+
+    _soulsChanged() {
         this.renderSoulCounter();
-        console.log("[SOULS] Earned " + amount + " souls. Total: " + this.souls);
-
-        if (window.UpgradeManager && typeof window.UpgradeManager.updateStoreUI === "function") {
-            try {
-                window.UpgradeManager.updateStoreUI();
-            } catch (e) {
-                console.warn("[UpgradeManager] updateStoreUI() threw:", e);
-            }
-        }
-
-        if (window.PerkStoreManager && typeof window.PerkStoreManager.updateUI === "function") {
-            try {
-                window.PerkStoreManager.updateUI();
-            } catch (e) {
-                console.warn("[PerkStoreManager] updateUI() threw:", e);
-            }
-        }
+        if (window.Notifier) Notifier.onSoulsChanged();
+        if (window.StoreRouter) StoreRouter.refresh();
     },
 
     increaseHealth() {
-        this.maxHealth = this.maxHealth + 20;
-        if (typeof player !== "undefined") {
-            player.hp = this.maxHealth;
-        }
+        this.maxHealth += 20;
+        if (typeof player !== "undefined" && player) player.hp = this.maxHealth;
     },
 
     increaseMagic() {
-        this.maxMagic = this.maxMagic + 20;
-        if (typeof player !== "undefined") {
-            player.magic = this.maxMagic;
-        }
+        this.maxMagic += 20;
+        if (typeof player !== "undefined" && player) player.magic = this.maxMagic;
     },
 
     renderXpBar() {
         const fillElement = document.getElementById("xp-fill");
         const textElement = document.getElementById("xp-text");
         if (!fillElement || !textElement) return;
-
-        const progressPercentage = Math.min((this.xp / this.xpToNext) * 100, 100);
-        fillElement.style.width = `${progressPercentage}%`;
+        const pct = Math.min((this.xp / this.xpToNext) * 100, 100);
+        fillElement.style.width = `${pct}%`;
         textElement.textContent = `Level ${this.level}`;
     },
 
     renderSoulCounter() {
         const soulDisplay = document.getElementById("hud-perks-count");
-        if (soulDisplay) {
-            soulDisplay.textContent = this.souls;
-        }
-        // Keep the upgrade-store HUD badge in sync too - same pool.
-        if (window.refreshSoulHUDs) window.refreshSoulHUDs();
+        if (soulDisplay) soulDisplay.textContent = Math.floor(this.souls);
     }
 };
-
-// NOTE: LevelUpManager used to be duplicated here with a different
-// implementation. levelupmanager.js loads after this file and overwrites
-// window.LevelUpManager, so the old copy here never actually ran - it was
-// dead code. LevelUpManager now lives only in levelupmanager.js.

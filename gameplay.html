@@ -4,11 +4,12 @@
     <meta charset="UTF-8">
     <link rel="stylesheet" href="gameplay.css">
     <link rel="stylesheet" href="css/novel.css">
+    <link rel="stylesheet" href="css/menus.css">
     <script src="script.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
     <title>Fear Nexus</title>
 </head>
-<body onload="startGame()">
+<body onload="startGame()" oncontextmenu="return false">
     <h1 class="Game-Title" style="font-family: 'Acme', sans-serif;"></h1>
 
     <div id="viewport-scaler">
@@ -17,9 +18,9 @@
 
                 <div class="ui-group health-group">
                     <div class="abilities">
-                        <img src="images/ui/square.png" class="ability-icon ready" id="ab1">
-                        <img src="images/ui/square.png" class="ability-icon ready" id="ab2">
-                        <img src="images/ui/square.png" class="ability-icon ready" id="ab3">
+                        <img draggable="false" src="images/ui/square.png" class="ability-icon ready" id="ab1">
+                        <img draggable="false" src="images/ui/square.png" class="ability-icon ready" id="ab2">
+                        <img draggable="false" src="images/ui/square.png" class="ability-icon ready" id="ab3">
                     </div>
                     <div class="bar-wrapper">
                         <div class="icon">❤️</div>
@@ -41,20 +42,20 @@
 
                 <div class="ui-group magic-group">
                     <div class="store-stack">
-                        <div class="store-item" onclick="UpgradeManager.toggleStore()">
+                        <div class="store-item" onclick="UpgradeManager.toggleStore()" title="Upgrade Store (Z) - upgrades you can buy now">
                             <span class="store-count" id="hud-upgrades-count">0</span>
                             <span class="store-emoji">🏪</span>
                         </div>
-                        <div class="store-item" onclick="PerkStoreManager.toggleStore()">
+                        <div class="store-item" onclick="PerkStoreManager.toggleStore()" title="Perk Store (X) - your Souls">
                             <span class="store-count" id="hud-perks-count">0</span>
                             <span class="store-emoji">💀</span>
                         </div>
                     </div>
 
                     <div class="abilities">
-                        <img src="images/ui/triangle.png" class="ability-icon ready" id="ab4">
-                        <img src="images/ui/triangle.png" class="ability-icon ready" id="ab5">
-                        <img src="images/ui/triangle.png" class="ability-icon ready" id="ab6">
+                        <img draggable="false" src="images/ui/triangle.png" class="ability-icon ready" id="ab4">
+                        <img draggable="false" src="images/ui/triangle.png" class="ability-icon ready" id="ab5">
+                        <img draggable="false" src="images/ui/triangle.png" class="ability-icon ready" id="ab6">
                     </div>
                     <div class="bar-wrapper">
                         <div class="icon">💧</div>
@@ -67,18 +68,45 @@
 
             </div>
 
+            <div id="hud-hints" class="hud-hints" aria-hidden="true">
+                <span><kbd>Z</kbd> Upgrade Store</span>
+                <span><kbd>X</kbd> Perk Store</span>
+                <span><kbd>ESC</kbd> Pause</span>
+                <span><kbd>W</kbd><kbd>S</kbd> Move</span>
+                <span><kbd>LMB</kbd> Shoot</span>
+                <span><kbd>1</kbd><kbd>2</kbd> Abilities</span>
+            </div>
+
+            <div id="round-hud" class="round-hud" aria-live="polite">
+                <div class="round-hud-top">
+                    <span class="round-label" id="round-label">ROUND 1</span>
+                    <span class="round-goal" id="round-goal">Defeat 5 enemies</span>
+                </div>
+                <div class="round-bar" id="round-bar">
+                    <div class="round-bar-fill" id="round-bar-fill"></div>
+                    <div class="round-bar-segments"></div>
+                    <span class="round-bar-text" id="round-bar-text">0 / 5</span>
+                </div>
+            </div>
+
+            <div id="astra-indicator" class="astra-indicator hidden" title="Astra (left click)">
+                <span class="astra-glyph">✦</span>
+            </div>
+
+            <div id="notification-stack" aria-live="polite"></div>
+
             <div id="story-panel" class="hidden">
                 <div class="vnViewport">
                     <div class="characterLayer">
-                        <img id="ziziusSprite" class="spriteElement" src="" alt="">
-                        <img id="asmodeusSprite" class="spriteElement" src="" alt="">
+                        <img draggable="false" id="ziziusSprite" class="spriteElement" src="" alt="">
+                        <img draggable="false" id="asmodeusSprite" class="spriteElement" src="" alt="">
                     </div>
 
                     <div class="dialogueContainer">
                         <div id="speakerName" class="speakerLabel"></div>
                         <div id="interactiveBox" class="dialogueWindow">
                             <p id="sceneText"></p>
-                            <div class="actionPrompt">Click window to advance</div>
+                            <div class="actionPrompt">Click the window to advance</div>
                         </div>
                     </div>
                 </div>
@@ -106,71 +134,22 @@
     </div>
 
     <div id="upgrade-panel" class="hidden">
-  <div class="panel-wrapper container">
-    <h1 class="panel-title">UPGRADE STORE</h1>
-    <p class="panel-subtitle">Choose one newly unlocked mechanic for this run</p>
+        <div class="panel-wrapper container">
+            <h1 class="panel-title">UPGRADE STORE</h1>
+            <p class="panel-subtitle">Spend Souls on mechanics that last for this run</p>
+            <div class="store-meta"><span>💀 Souls: <b id="upgrade-souls">0</b></span></div>
 
-    <div class="card-grid interface" id="upgrade-cards-container">
+            <div class="card-grid interface" id="upgrade-cards-container"></div>
 
-  <div id="card-lifesteal" class="reward-card" onclick="UpgradeManager.selectUpgrade('lifesteal')">
-    <h2 class="reward-title">LIFESTEAL</h2>
-    <p class="reward-desc">Health abilities gain a baseline chance to restore your vital health points upon enemy elimination</p>
-    <div id="level-lifesteal" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-lifesteal" class="badge-cost">100 Souls</div>
-  </div>
-
-  <div id="card-manasteal" class="reward-card" onclick="UpgradeManager.selectUpgrade('manasteal')">
-    <h2 class="reward-title">MANASTEAL</h2>
-    <p class="reward-desc">Magic abilities gain a baseline chance to instantly replenish spent mana resources</p>
-    <div id="level-manasteal" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-manasteal" class="badge-cost">100 Souls</div>
-  </div>
-
-  <div id="card-revival" class="reward-card" onclick="UpgradeManager.selectUpgrade('revival')">
-    <h2 class="reward-title">REVIVAL</h2>
-    <p class="reward-desc">Provides a critical safety net by granting one automatic resurrection when health hits zero</p>
-    <div id="level-revival" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-revival" class="badge-cost">150 Souls</div>
-  </div>
-
-  <div id="card-sanguineAura" class="reward-card" onclick="UpgradeManager.selectUpgrade('sanguineAura')">
-    <h2 class="reward-title">SANGUINE AURA</h2>
-    <p class="reward-desc">Every second health ability activates a specialized visual aura that damages all nearby enemies</p>
-    <div id="level-sanguineAura" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-sanguineAura" class="badge-cost">200 Souls</div>
-  </div>
-
-  <div id="card-manaZone" class="reward-card" onclick="UpgradeManager.selectUpgrade('manaZone')">
-    <h2 class="reward-title">MANA ZONE</h2>
-    <p class="reward-desc">Remaining stationary for three seconds generates a continuous localized field of automated projectiles</p>
-    <div id="level-manaZone" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-manaZone" class="badge-cost">200 Souls</div>
-  </div>
-
-  <div id="card-astra" class="reward-card" onclick="UpgradeManager.selectUpgrade('astra')">
-    <h2 class="reward-title">ASTRA</h2>
-    <p class="reward-desc">Unlocks your powerful right click special attack to unleash catastrophic celestial damage</p>
-    <div id="level-astra" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-astra" class="badge-cost">250 Souls</div>
-  </div>
-
-  <div id="card-asmodeus" class="reward-card" onclick="UpgradeManager.selectUpgrade('asmodeus')">
-    <h2 class="reward-title">ASMODEUS</h2>
-    <p class="reward-desc">Grants a permanent chance for an optional boss to appear, rewarding an instant level up upon victory</p>
-    <div id="level-asmodeus" class="badge-rank">Rank: 0/1</div>
-    <div id="cost-asmodeus" class="badge-cost">300 Souls</div>
-  </div>
-
-</div>
-
-  </div>
-</div>
-
+            <div class="store-footer"><span><kbd>X</kbd> Perk Store</span><span><kbd>Z</kbd> / <kbd>ESC</kbd> Close</span></div>
+        </div>
+    </div>
 
     <div id="perk-panel" class="hidden">
         <div class="panel-wrapper container">
             <h1 class="panel-title">PERK STORE</h1>
-            <p class="panel-subtitle">Exchange your collected souls for celestial enhancements</p>
+            <p class="panel-subtitle">Exchange your collected souls for permanent celestial enhancements</p>
+            <div class="store-meta"><span>💀 Souls: <b id="perk-souls">0</b></span></div>
 
             <div class="card-grid interface">
 
@@ -178,6 +157,7 @@
                     <h2 class="reward-title">Celestial Vitality</h2>
                     <p class="reward-desc">Regenerate health passively over time</p>
                     <small class="white-text d-block" id="level-healthRegen">Rank: 0/16</small>
+                    <small class="effect-line d-block" id="effect-healthRegen"></small>
                     <div class="badge pink-text" id="cost-healthRegen" style="position: relative; margin-top: 15px; display: block;">100 Souls</div>
                 </div>
 
@@ -185,6 +165,7 @@
                     <h2 class="reward-title">Astral Attunement</h2>
                     <p class="reward-desc">Regenerate magic points over time</p>
                     <small class="white-text d-block" id="level-magicRegen">Rank: 0/16</small>
+                    <small class="effect-line d-block" id="effect-magicRegen"></small>
                     <div class="badge pink-text" id="cost-magicRegen" style="position: relative; margin-top: 15px; display: block;">100 Souls</div>
                 </div>
 
@@ -192,6 +173,7 @@
                     <h2 class="reward-title">Horde Cleaver</h2>
                     <p class="reward-desc">Deal increased permanent strike damage to standard minions</p>
                     <small class="white-text d-block" id="level-mobDamage">Rank: 0/16</small>
+                    <small class="effect-line d-block" id="effect-mobDamage"></small>
                     <div class="badge pink-text" id="cost-mobDamage" style="position: relative; margin-top: 15px; display: block;">120 Souls</div>
                 </div>
 
@@ -199,6 +181,7 @@
                     <h2 class="reward-title">Titan Slayer</h2>
                     <p class="reward-desc">Deal increased permanent strike damage against catastrophic bosses</p>
                     <small class="white-text d-block" id="level-bossDamage">Rank: 0/16</small>
+                    <small class="effect-line d-block" id="effect-bossDamage"></small>
                     <div class="badge gold-text" id="cost-bossDamage" style="position: relative; margin-top: 15px; display: block;">150 Souls</div>
                 </div>
 
@@ -206,6 +189,7 @@
                     <h2 class="reward-title">Cosmic Shell</h2>
                     <p class="reward-desc">Permanently mitigate a percentage of incoming enemy damage</p>
                     <small class="white-text d-block" id="level-damageMitigation">Rank: 0/10</small>
+                    <small class="effect-line d-block" id="effect-damageMitigation"></small>
                     <div class="badge pink-text" id="cost-damageMitigation" style="position: relative; margin-top: 15px; display: block;">150 Souls</div>
                 </div>
 
@@ -213,6 +197,7 @@
                     <h2 class="reward-title">Time Warp</h2>
                     <p class="reward-desc">Accelerate cosmic ability reload frequencies</p>
                     <small class="white-text d-block" id="level-cooldownReduction">Rank: 0/10</small>
+                    <small class="effect-line d-block" id="effect-cooldownReduction"></small>
                     <div class="badge gold-text" id="cost-cooldownReduction" style="position: relative; margin-top: 15px; display: block;">200 Souls</div>
                 </div>
 
@@ -220,10 +205,13 @@
                     <h2 class="reward-title">Starlight Wisdom</h2>
                     <p class="reward-desc">Amplify total combat experience acquisition values</p>
                     <small class="white-text d-block" id="level-xpGain">Rank: 0/10</small>
+                    <small class="effect-line d-block" id="effect-xpGain"></small>
                     <div class="badge pink-text" id="cost-xpGain" style="position: relative; margin-top: 15px; display: block;">120 Souls</div>
                 </div>
 
             </div>
+
+            <div class="store-footer"><span><kbd>Z</kbd> Upgrade Store</span><span><kbd>X</kbd> / <kbd>ESC</kbd> Close</span></div>
         </div>
     </div>
 
@@ -241,70 +229,86 @@
         </div>
     </div>
 
-<script src="js/config.js"></script>
-<script src="js/playerstats.js"></script>
-<script src="js/novelengine.js"></script>
-<script src="js/storymanager.js"></script>
-<script src="js/levelupmanager.js"></script>
-<script src="js/roundmanager.js"></script>
-<script src="js/entities.js"></script>
-<script src="js/abilitysystem.js"></script>
-<script src="js/enemy.js"></script>
-<script src="js/collisions.js"></script>
-<script src="js/upgradeeffects.js"></script>
-<script src="js/bulletsprites.js"></script>
-<script src="js/character.js"></script>
-<script src="js/game.js"></script>
+    <div id="toast-stack"></div>
+
+    <div id="pause-menu" class="overlay-menu hidden" role="dialog" aria-label="Pause menu">
+        <h1 class="menu-title pink">PAUSED</h1>
+        <div class="menu-stack">
+            <button class="menu-btn gold" onclick="PauseMenu.resume()">Resume</button>
+            <button class="menu-btn gold" onclick="PauseMenu.openSettings()">Settings</button>
+            <button class="menu-btn pink" onclick="PauseMenu.exitToMenu()">Exit to Menu</button>
+        </div>
+    </div>
+
+    <div id="settings-panel" class="overlay-menu hidden" role="dialog" aria-label="Settings">
+        <h1 class="menu-title gold">SETTINGS</h1>
+        <div class="settings-grid">
+            <section class="settings-card">
+                <h2>Gameplay</h2>
+                <div class="setting-row">
+                    <label for="set-language">Language</label>
+                    <select id="set-language" data-setting="language"><option value="en">English</option></select>
+                </div>
+                <div class="setting-row">
+                    <label for="set-textspeed">Text Speed <em data-setting-label="textSpeed">50</em></label>
+                    <input type="range" id="set-textspeed" min="0" max="100" step="1" data-setting="textSpeed">
+                </div>
+            </section>
+
+            <section class="settings-card">
+                <h2>Video</h2>
+                <div class="setting-row">
+                    <label for="set-fullscreen">Fullscreen</label>
+                    <input type="checkbox" id="set-fullscreen" data-setting="fullscreen">
+                </div>
+            </section>
+
+            <section class="settings-card">
+                <h2>Sound</h2>
+                <div class="setting-row"><label for="set-master">Master <em data-setting-label="master">100%</em></label><input type="range" id="set-master" min="0" max="100" data-setting="master"></div>
+                <div class="setting-row"><label for="set-music">Music <em data-setting-label="music">50%</em></label><input type="range" id="set-music" min="0" max="100" data-setting="music"></div>
+                <div class="setting-row"><label for="set-dialogue">Dialogue <em data-setting-label="dialogue">100%</em></label><input type="range" id="set-dialogue" min="0" max="100" data-setting="dialogue"></div>
+                <div class="setting-row"><label for="set-effects">Effects <em data-setting-label="effects">100%</em></label><input type="range" id="set-effects" min="0" max="100" data-setting="effects"></div>
+                <div class="setting-row"><label for="set-ui">UI <em data-setting-label="ui">100%</em></label><input type="range" id="set-ui" min="0" max="100" data-setting="ui"></div>
+                <div class="setting-row"><label for="set-bgaudio">Play Sound in Background</label><input type="checkbox" id="set-bgaudio" data-setting="backgroundAudio"></div>
+            </section>
+
+            <section class="settings-card">
+                <h2>Control</h2>
+                <div class="setting-row">
+                    <label for="set-vibration">Vibration Function <small id="vibration-note"></small></label>
+                    <input type="checkbox" id="set-vibration" data-setting="vibration">
+                </div>
+            </section>
+        </div>
+        <button id="settings-back" class="menu-btn gold back-btn">Back</button>
+    </div>
+
+    <script src="js/config.js"></script>
+    <script src="js/settings.js"></script>
+    <script src="js/playerstats.js"></script>
+    <script src="js/effects.js"></script>
+    <script src="js/novelengine.js"></script>
+    <script src="js/levelupmanager.js"></script>
+    <script src="js/roundmanager.js"></script>
+    <script src="js/entities.js"></script>
+    <script src="js/abilitysystem.js"></script>
+    <script src="js/enemy.js"></script>
+    <script src="js/collisions.js"></script>
+    <script src="js/character.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/notifier.js"></script>
+    <script src="js/menus.js"></script>
 
     <audio id="backgroundMusic"></audio>
     <script>
-        const audioTracks = [
+        // Music is owned by AudioManager (js/settings.js) so the Master / Music volumes apply.
+        AudioManager.initMusic(document.getElementById("backgroundMusic"), [
             "audio/music/Myuu-Grotesque-Fantasia.mp3",
             "audio/music/Myuu-Obsessions.mp3",
             "audio/music/Myuu-Countdown.mp3",
             "audio/music/Myuu-Collapse.mp3"
-        ];
-        const audio = document.getElementById("backgroundMusic");
-        let hasStarted = false;
-        let isTransitioning = false;
-
-        function playRandomTrack() {
-            if (isTransitioning) return;
-            isTransitioning = true;
-
-            try {
-                audio.pause();
-
-                const randomIndex = Math.floor(Math.random() * audioTracks.length);
-                audio.src = audioTracks[randomIndex];
-                audio.load();
-
-                let playPromise = audio.play();
-                if (playPromise !== undefined) {
-                    playPromise
-                        .then(() => {
-                            isTransitioning = false;
-                        })
-                        .catch(error => {
-                            console.log("Audio thread safely intercepted.");
-                            isTransitioning = false;
-                        });
-                } else {
-                    isTransitioning = false;
-                }
-            } catch (e) {
-                isTransitioning = false;
-            }
-        }
-
-        audio.addEventListener("ended", playRandomTrack);
-
-        document.addEventListener("click", () => {
-            if (!hasStarted) {
-                hasStarted = true;
-                playRandomTrack();
-            }
-        });
+        ]);
     </script>
 
     <script>

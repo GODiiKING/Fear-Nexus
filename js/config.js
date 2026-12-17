@@ -33,6 +33,8 @@ let score = 0;
 let gameOver = false;
 let restartScreen;
 
+// Sound effects. They are played through AudioManager so the Master / Effects
+// volume settings apply (see js/settings.js).
 let shootSound = new Audio('audio/sfx/shootaudio.mp3');
 let alienDeathSound = new Audio('audio/sfx/demondie.mp3');
 let alienSpeakSound = new Audio('audio/sfx/demontalk.mp3');
@@ -55,37 +57,46 @@ let playerSprite = "images/player/zizius/normal/idle/zizius-idle_shotgun_0.png";
 let imagesScale = 0.6;
 
 // ==========================================
-// UI, HEALTH & MAGIC STATS
+// TIMING
 // ==========================================
-let maxHealth = 100;
-let playerHealth = 100;
+// The game is simulated in fixed 20 ms ticks (50 per second). Everything that
+// is a "gameplay timer" is counted in ticks (GameArea.frame) instead of using
+// setInterval / Date.now(), so pausing the loop pauses every timer as well.
+const TICK_MS = 20;
+const ticksFromSeconds = (s) => Math.round((s * 1000) / TICK_MS);
 
-let maxMagic = 100;
-let playerMagic = 100;
+// ==========================================
+// BALANCE TABLE (single place to tune numbers)
+// ==========================================
+const BALANCE = {
+    baseShotDamage: 1,
+    playerContactDamage: 10,
+    invincibilityTicks: ticksFromSeconds(2),
+    enemyHealthBarTicks: ticksFromSeconds(3),
+    maxEnemiesOnScreen: 8,
 
-// Ability states (true = ready/purple, false = cooldown/yellow)
-let abilitiesReady = {
-    ab1: true, ab2: true, ab3: true,
-    ab4: true, ab5: true, ab6: true
+    // Enemy spawner: random delay (ms) between spawns, tightening each round.
+    spawnDelayMs: { min: 700, max: 2000 },
+    spawnTighteningPerRound: 0.05,
+    spawnTighteningFloor: 0.5,
+
+    // Abilities 1 (health, key "1") and 2 (magic, key "2")
+    abilityChargeSeconds: 10,
+    abilityHealthCost: 10,
+    abilityMagicCost: 15,
+
+    // Upgrades
+    lifesteal: { chance: 0.5, amount: 10 },
+    manasteal: { chance: 0.5, amount: 10 },
+    aura: { everyNthHealthCast: 2, radius: 170, damage: 2, healPerEnemy: 1 },
+    zone: { stillSeconds: 3, radius: 230, shotEverySeconds: 0.6, damage: 1 },
+    astra: { cooldownSeconds: 8, damage: 8, beamHalfWidth: 55, beamLength: 1500 },
+    asmodeus: { chancePerRound: 0.5, spawnAfterKills: 2 },
+
+    // Number of kills made with a given ability volley that unlock Lifesteal / Manasteal
+    killsToUnlockSteal: 2,
+    killsToUnlockAsmodeus: 10
 };
 
-// ==========================================
-// UPGRADE-CHAIN STATE
-// ==========================================
-
-// Tracks which ability (if any) fired the currently in-flight shot, so
-// collisions.js can attribute a resulting kill to the correct counter:
-// 'square' -> healthKills (Lifesteal), 'triangle' -> magicKills (Manasteal),
-// null -> a free/regular click-shot or a passive proc (aura/zone/nova).
-window.activeBulletType = null;
-
-// Whether this run's one-time Revival safety net has already been used.
-window.revivalConsumed = false;
-
-// ==========================================
-// PASSIVE REGEN TIMER (fix for duplicate declaration)
-// ==========================================
-
-// DO NOT use "let passiveRegenTimer" again — it already exists somewhere else.
-// This safely initializes it without redeclaring.
-window.passiveRegenTimer = window.passiveRegenTimer || 0;
+// Player centre on the 1280x720 canvas (the world scrolls, the player never moves)
+const PLAYER_CENTER = { x: 640, y: 360 };

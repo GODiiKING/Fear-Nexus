@@ -1,0 +1,97 @@
+from tlib import *
+srv = serve(GAME_DIR, 8812)
+errors=[]
+VIB = "window.__vib=[]; Object.defineProperty(navigator,'vibrate',{value:(p)=>{window.__vib.push(p);return true},configurable:true});"
+with sync_playwright() as p:
+    b,ctx,pg = open_game(p, 8812, errors, init_extra=VIB)
+    pg.keyboard.press("Escape"); pg.click("#pause-menu .menu-btn:nth-child(2)"); pg.wait_for_timeout(150)
+    print("# 3.3 settings: defaults / layout")
+    d = ev(pg,"Settings.values")
+    check("defaults: text speed 50, master 100, music 50, dialogue/effects/ui 100, bg audio on, vibration on, lang en",
+          d["textSpeed"]==50 and d["master"]==100 and d["music"]==50 and d["dialogue"]==100 and d["effects"]==100 and d["ui"]==100 and d["backgroundAudio"] and d["vibration"] and d["language"]=="en", str(d))
+    check("4 settings cards (Gameplay, Video, Sound, Control)", ev(pg,"[...document.querySelectorAll('.settings-card h2')].map(h=>h.textContent)")==["Gameplay","Video","Sound","Control"])
+    check("UI reflects defaults", ev(pg,"document.getElementById('set-music').value")=="50" and ev(pg,"document.querySelector('[data-setting-label=music]').textContent")=="50%")
+    pg.screenshot(path="shot_settings.png")
+
+    print("# audio categories are independent and real")
+    ev(pg,"AudioManager.music.src='audio/music/Myuu-Obsessions.mp3'")
+    pg.evaluate("AudioManager.applyVolumes()")
+    check("music element volume = master*music = 0.5 by default", abs(ev(pg,"AudioManager.music.volume")-0.5)<1e-6, str(ev(pg,"AudioManager.music.volume")))
+    def slide(id, val):
+        pg.evaluate(f"(()=>{{const el=document.getElementById('{id}'); el.value={val}; el.dispatchEvent(new Event('input',{{bubbles:true}})); el.dispatchEvent(new Event('change',{{bubbles:true}}));}})()")
+    slide("set-music", 20)
+    check("Music slider -> music element volume 0.2", abs(ev(pg,"AudioManager.music.volume")-0.2)<1e-6)
+    check("Music slider does not change other categories", ev(pg,"[Settings.get('master'),Settings.get('dialogue'),Settings.get('effects'),Settings.get('ui')]")==[100,100,100,100])
+    slide("set-master", 50)
+    check("Master 50% halves music (0.2*0.5=0.1)", abs(ev(pg,"AudioManager.music.volume")-0.1)<1e-6)
+    check("Master scales every category", ev(pg,"['dialogue','effects','ui'].map(c=>AudioManager.volume(c))")==[0.5,0.5,0.5])
+    slide("set-effects", 40); slide("set-ui", 10); slide("set-dialogue", 0)
+    check("effects/ui/dialogue effective volumes = master x own", ev(pg,"['effects','ui','dialogue'].map(c=>+AudioManager.volume(c).toFixed(3))")==[0.2,0.05,0.0])
+    check("changing effects/ui/dialogue leaves music untouched", abs(ev(pg,"AudioManager.music.volume")-0.1)<1e-6)
+    # SFX HTMLAudio gets effects*master volume when played
+    pg.evaluate("shootSound.pause(); AudioManager.play(shootSound,'effects',1,true)")
+    check("SFX element volume = master*effects (0.2)", abs(ev(pg,"shootSound.volume")-0.2)<1e-6, str(ev(pg,"shootSound.volume")))
+    # synth: dialogue volume 0 -> blip is silent (tone() early return) ; verify via gain computation
+    check("dialogue volume 0 silences blips", ev(pg,"AudioManager.volume('dialogue')")==0)
+    slide("set-master", 100); slide("set-music", 50); slide("set-effects",100); slide("set-ui",100); slide("set-dialogue",100)
+
+    print("# text speed drives the typewriter")
+    slide("set-textspeed", 100)
+    ev(pg,"NovelEngine.startScene('scene1')"); pg.wait_for_timeout(50)
+    check("speed 100 = instant text", ev(pg,"NovelEngine._typing")==False)
+    slide("set-textspeed", 0)
+    ev(pg,"NovelEngine.renderCurrentLine()"); pg.wait_for_timeout(500)
+    slow = ev(pg,"NovelEngine._shown")
+    slide("set-textspeed", 90)
+    ev(pg,"NovelEngine.renderCurrentLine()"); pg.wait_for_timeout(500)
+    fast = ev(pg,"NovelEngine._shown")
+    check("slow speed reveals fewer chars than fast speed in 500 ms", slow < fast, f"slow={slow} fast={fast}")
+    ev(pg,"NovelEngine.cancel()")
+    slide("set-textspeed", 50)
+
+    print("# toggles")
+    pg.evaluate("window.__vib.length=0")
+    ev(pg,"damagePlayer(10)")
+    check("vibration ON: navigator.vibrate called on damage", len(ev(pg,"window.__vib"))>=1)
+    pg.evaluate("window.__vib.length=0")
+    pg.click("#set-vibration"); pg.wait_for_timeout(50)
+    check("vibration checkbox saved as off", ev(pg,"Settings.get('vibration')")==False)
+    ev(pg,"damagePlayer(10)")
+    check("vibration OFF: navigator.vibrate NOT called", len(ev(pg,"window.__vib"))==0)
+    pg.click("#set-vibration")
+    check("vibration unsupported device fails gracefully (no throw)", ev(pg,"(()=>{const orig=Object.getOwnPropertyDescriptor(navigator,'vibrate'); Object.defineProperty(navigator,'vibrate',{value:undefined,configurable:true}); let ok=true; try{Haptics.vibrate(50)}catch(e){ok=false}; Object.defineProperty(navigator,'vibrate',orig); return ok})()"))
+
+    # background audio
+    ev(pg,"AudioManager.musicStarted=true; AudioManager.musicWanted=true; AudioManager.music.src='audio/music/Myuu-Obsessions.mp3'; AudioManager.music.play().catch(()=>{})")
+    pg.evaluate("Object.defineProperty(document,'hidden',{value:true,configurable:true})")
+    pg.click("#set-bgaudio")   # turn OFF
+    check("bg audio OFF + tab hidden -> muted state", ev(pg,"AudioManager.backgroundMuted")==True and ev(pg,"AudioManager.music.paused")==True)
+    pg.click("#set-bgaudio")   # turn ON
+    check("bg audio ON + tab hidden -> audio keeps playing", ev(pg,"AudioManager.backgroundMuted")==False and ev(pg,"AudioManager.music.paused")==False)
+    pg.click("#set-bgaudio")   # off again
+    pg.evaluate("Object.defineProperty(document,'hidden',{value:false,configurable:true}); window.dispatchEvent(new Event('focus'))")
+    check("returning to the tab restores audio", ev(pg,"AudioManager.backgroundMuted")==False)
+    pg.click("#set-bgaudio")
+
+    print("# fullscreen")
+    pg.click("#set-fullscreen"); pg.wait_for_timeout(400)
+    check("Fullscreen toggle uses real Fullscreen API", ev(pg,"!!document.fullscreenElement")==True)
+    check("setting reflects real state", ev(pg,"Settings.get('fullscreen')")==True and ev(pg,"document.getElementById('set-fullscreen').checked")==True)
+    pg.click("#set-fullscreen"); pg.wait_for_timeout(400)
+    check("toggle off exits fullscreen", ev(pg,"!!document.fullscreenElement")==False and ev(pg,"document.getElementById('set-fullscreen').checked")==False)
+    check("self-initiated exit does not open pause twice / game still paused once", ev(pg,"PauseMenu.isOpen") and loops20(pg)==0)
+
+    print("# persistence")
+    slide("set-music", 35); slide("set-textspeed", 70); pg.click("#set-bgaudio"); pg.wait_for_timeout(50)
+    saved = ev(pg,"JSON.parse(localStorage.getItem('fearNexus.settings.v1'))")
+    check("settings written to localStorage", saved["music"]==35 and saved["textSpeed"]==70 and saved["backgroundAudio"]==False, str(saved))
+    pg.reload(); pg.wait_for_timeout(500)
+    check("settings survive a page reload", ev(pg,"[Settings.get('music'),Settings.get('textSpeed'),Settings.get('backgroundAudio')]")==[35,70,False])
+    check("reloaded music volume applied", abs(ev(pg,"AudioManager.music.volume")-0.35)<1e-6)
+    ev(pg,"NovelEngine.completeScene()")
+    ev(pg,"player.hp=0"); pg.wait_for_timeout(150)
+    pg.keyboard.press("r"); pg.wait_for_timeout(150)
+    check("settings survive a game restart", ev(pg,"[Settings.get('music'),Settings.get('textSpeed')]")==[35,70])
+    b.close()
+print("errors:", errors)
+summary()

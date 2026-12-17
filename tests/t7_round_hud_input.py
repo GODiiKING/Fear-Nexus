@@ -1,0 +1,85 @@
+from tlib import *
+import random
+srv = serve(GAME_DIR, 8837)
+errors=[]
+PROBE = """
+window.__ev={ctx:0,ctxPrevented:0,drag:0,dragPrevented:0,sel:0,selPrevented:0};
+window.addEventListener('contextmenu',e=>{__ev.ctx++; setTimeout(()=>{},0); if(e.defaultPrevented)__ev.ctxPrevented++;},false);
+window.addEventListener('dragstart',e=>{__ev.drag++; if(e.defaultPrevented)__ev.dragPrevented++;},false);
+document.addEventListener('selectionchange',()=>{ if(String(getSelection()).length) __ev.sel++; });
+"""
+with sync_playwright() as p:
+    print("# 1. dialogue = left click")
+    b,ctx,pg = open_game(p, 8837, errors, skip_intro=False)
+    box = pg.locator("#interactiveBox").bounding_box(); cx,cy=box["x"]+box["width"]/2, box["y"]+box["height"]/2
+    ev(pg,"NovelEngine._finishTyping()")
+    pg.mouse.click(cx,cy,button="right"); pg.wait_for_timeout(250)
+    check("right click inside box does nothing", ev(pg,"NovelEngine.currentLineIndex")==0)
+    pg.mouse.click(60,60,button="left"); pg.wait_for_timeout(250)
+    check("left click outside box does nothing", ev(pg,"NovelEngine.currentLineIndex")==0)
+    pg.mouse.click(cx,cy,button="left"); pg.wait_for_timeout(250)
+    check("left click inside box advances (completes typing or next line)", ev(pg,"NovelEngine.currentLineIndex")>=0 and (ev(pg,"NovelEngine.currentLineIndex")==1 or not ev(pg,"NovelEngine._typing")))
+    check("hint text says click (not right-click)", "Click the window" in ev(pg,"document.querySelector('.actionPrompt').textContent"))
+    # the click that ends the last line must NOT also shoot
+    ev(pg,"NovelEngine.startScene('scene1'); NovelEngine.currentLineIndex=visualNovelData.scene1.length-1; NovelEngine.renderCurrentLine(); NovelEngine._finishTyping(); bulletActive=false; canShoot=true")
+    pg.mouse.click(cx,cy,button="left"); pg.wait_for_timeout(60)
+    check("the click that ends a dialogue does not fire a shot", ev(pg,"NovelEngine.isActive")==False and ev(pg,"bulletActive")==False)
+    pg.wait_for_timeout(400)
+    pg.mouse.click(700,200,button="left"); pg.wait_for_timeout(60)
+    check("normal left click shoots again right after", ev(pg,"bulletActive")==True)
+    b.close()
+
+    print("# 3. context menu / selection / drag hardening")
+    b,ctx,pg = open_game(p, 8837, errors)
+    pg.evaluate(PROBE); random.seed(5)
+    for i in range(500):
+        pg.mouse.click(random.randint(10,1270),random.randint(10,710),button="left",click_count=random.choice([1,1,2,3]))
+    for sel in ["#ab1","#ab4",".store-item"]:
+        bb=pg.locator(sel).first.bounding_box()
+        pg.mouse.move(bb["x"]+5,bb["y"]+5); pg.mouse.down(); pg.mouse.move(bb["x"]+80,bb["y"]-60,steps=5); pg.mouse.up()
+    e=ev(pg,"__ev")
+    check("500 rapid left clicks: no text selection and no drag started", e["sel"]==0 and e["drag"]==0, str(e))
+    check("every contextmenu event that does occur is prevented", e["ctx"]==e["ctxPrevented"], str(e))
+    pg.mouse.click(300,300,button="right"); pg.mouse.click(300,300,button="middle")
+    e=ev(pg,"__ev"); check("right/middle click: contextmenu prevented", e["ctx"]==e["ctxPrevented"] and e["ctx"]>=1, str(e))
+    prevented = pg.evaluate("""(()=>{const out=[]; for (const t of [document.body, document.getElementById('GameWindow'), document.getElementById('ab1'), document.querySelector('.store-item')]) { const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true}); t.dispatchEvent(ev); out.push(ev.defaultPrevented);} const k=new KeyboardEvent('keydown',{key:'ContextMenu',bubbles:true,cancelable:true}); document.dispatchEvent(k); out.push(k.defaultPrevented); return out})()""")
+    check("contextmenu prevented on body, canvas, HUD icon, store icon, and the Menu key", all(prevented), str(prevented))
+    check("HUD images are not draggable", ev(pg,"[...document.querySelectorAll('#game-container img')].every(i=>i.draggable===false)"))
+    check("settings controls still allow normal interaction (user-select auto on inputs)", ev(pg,"getComputedStyle(document.getElementById('set-master')).userSelect")!="none")
+    b.close()
+
+    print("# 4. round HUD")
+    b,ctx,pg = open_game(p, 8837, errors)
+    ev(pg,"GameLoop.pause('t'); clearEnemies(); spawnCountdown=1e9")
+    txt=lambda id: ev(pg,f"document.getElementById('{id}').textContent")
+    ev(pg,"updateUI()")
+    check("HUD shows ROUND 1 / goal / 0 / 5", txt("round-label")=="ROUND 1" and "5 more" in txt("round-goal") and txt("round-bar-text")=="0 / 5", f"{txt('round-label')} | {txt('round-goal')} | {txt('round-bar-text')}")
+    ev(pg,"RoundManager.killsThisRound=3; updateUI()")
+    check("progress bar fills with kills (3/5 = 60%)", ev(pg,"document.getElementById('round-bar-fill').style.width")=="60%" and txt("round-bar-text")=="3 / 5" and "2 more" in txt("round-goal"))
+    check("segment dividers sized to the requirement (5 cells)", abs(float(ev(pg,"getComputedStyle(document.getElementById('round-bar')).getPropertyValue('--seg-w')").replace('px',''))-308/5)<0.5)
+    ev(pg,"RoundManager.killsThisRound=4; updateUI()")
+    check("'1 more enemy' singular", txt("round-goal")=="Defeat 1 more enemy")
+    check("kill pulse animation class applied", ev(pg,"document.getElementById('round-hud').classList.contains('pulse')"))
+    ev(pg,"RoundManager.round=2; RoundManager.killsThisRound=0; bossSpawnedThisRound=false; updateUI()")
+    check("boss round: boss styling + approaching text", ev(pg,"document.getElementById('round-hud').classList.contains('boss')") and "BOSS" in txt("round-goal") and "APPROACHES" in txt("round-bar-text"))
+    check("new round banner animation", ev(pg,"document.getElementById('round-hud').classList.contains('new-round')"))
+    ev(pg,"spawnBossComponent({hp:40}); bossSpawnedThisRound=true; enemies[0].hp=30; updateUI()")
+    check("boss health shown as a bar (30/40 = 75%)", ev(pg,"document.getElementById('round-bar-fill').style.width")=="75%" and "30 / 40" in txt("round-bar-text"))
+    ev(pg,"clearEnemies(); RoundManager.round=3; RoundManager.killsThisRound=0; updateUI()")
+    check("returns to kill bar after the boss (round 3: 0 / 10, boss style off)", txt("round-bar-text")=="0 / 10" and not ev(pg,"document.getElementById('round-hud').classList.contains('boss')"))
+    check("old red canvas text removed", "PROGRESSION DETECTED" not in open(__import__('os').path.join(GAME_DIR,'script.js'),encoding='utf-8').read())
+    ev(pg,"NovelEngine.startScene('scene1')")
+    check("round HUD hidden during dialogue", ev(pg,"document.getElementById('round-hud').classList.contains('hidden')"))
+    ev(pg,"NovelEngine.completeScene()")
+    check("round HUD visible again after dialogue", not ev(pg,"document.getElementById('round-hud').classList.contains('hidden')"))
+    ev(pg,"GameLoop.resume('t'); clearEnemies(); spawnCountdown=1e9; player.hp=0"); pg.wait_for_timeout(150)
+    check("round HUD hidden on game over", ev(pg,"document.getElementById('round-hud').classList.contains('hidden')"))
+    pg.keyboard.press("r"); pg.wait_for_timeout(150)
+    check("restart shows round HUD reset to ROUND 1 / 0 / 5", txt("round-label")=="ROUND 1" and txt("round-bar-text")=="0 / 5" and not ev(pg,"document.getElementById('round-hud').classList.contains('hidden')"))
+    pg.wait_for_timeout(300)
+    ev(pg,"RoundManager.killsThisRound=3")
+    pg.wait_for_timeout(200)
+    pg.screenshot(path="/home/claude/work/shot_round.png")
+    b.close()
+print("errors:", errors)
+summary()
