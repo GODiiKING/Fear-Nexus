@@ -93,15 +93,33 @@ window.Settings = {
 };
 
 // ==========================================
+// USER GESTURE
+// Browsers refuse audio and vibration until the player has clicked, tapped or typed.
+// ==========================================
+window.UserGesture = {
+    seen: false,
+    has() {
+        return navigator.userActivation ? navigator.userActivation.hasBeenActive : this.seen;
+    }
+};
+// Fallback for browsers without navigator.userActivation. Registered first, so it runs
+// before every other gesture listener. Escape and touch pointerdown do not count.
+["mousedown", "pointerup", "touchend", "keydown"].forEach((type) => {
+    window.addEventListener(type, (e) => {
+        if (e.isTrusted && e.key !== "Escape") window.UserGesture.seen = true;
+    }, true);
+});
+
+// ==========================================
 // HAPTICS (vibration)
 // ==========================================
 window.Haptics = {
     supported() { return typeof navigator !== "undefined" && typeof navigator.vibrate === "function"; },
     vibrate(pattern) {
-        if (!Settings.get("vibration") || !this.supported()) return false;
+        if (!Settings.get("vibration") || !this.supported() || !UserGesture.has()) return false;
         try { return navigator.vibrate(pattern); } catch (e) { return false; }
     },
-    stop() { if (this.supported()) { try { navigator.vibrate(0); } catch (e) { /* ignore */ } } }
+    stop() { if (this.supported() && UserGesture.has()) { try { navigator.vibrate(0); } catch (e) { /* ignore */ } } }
 };
 
 // ==========================================
@@ -185,13 +203,12 @@ window.AudioManager = {
         this.music.addEventListener("ended", () => this.playRandomTrack());
 
         const firstGesture = () => {
-            window.removeEventListener("pointerdown", firstGesture, true);
-            window.removeEventListener("keydown", firstGesture, true);
-            if (!this.musicStarted) { this.musicStarted = true; this.playRandomTrack(); }
+            if (!this.musicStarted && UserGesture.has()) { this.musicStarted = true; this.playRandomTrack(); }
         };
         // pointerdown (any button) - the dialogue is advanced with the RIGHT button,
         // so a plain "click" listener would never fire for the very first interaction.
         window.addEventListener("pointerdown", firstGesture, true);
+        window.addEventListener("pointerup", firstGesture, true);   // touch screens
         window.addEventListener("keydown", firstGesture, true);
     },
 
@@ -203,7 +220,9 @@ window.AudioManager = {
         this.applyVolumes();
         if (this.backgroundMuted) return;
         const p = this.music.play();
-        if (p && p.catch) p.catch(() => { /* autoplay blocked, next gesture retries */ });
+        if (p && p.catch) p.catch((e) => {
+            if (e && e.name === "NotAllowedError") this.musicStarted = false;   // next gesture retries
+        });
     },
 
     applyVolumes() {
@@ -260,14 +279,24 @@ window.AudioManager = {
     },
 
     // ---------- Synthesised sounds (WebAudio) ----------
+    // The one shared AudioContext. It is only created or resumed after a user gesture.
     _ctx() {
-        if (!this.ctx) {
+        if (!UserGesture.has()) return null;
+        if (!this.ctx || this.ctx.state === "closed") {
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return null;
             try { this.ctx = new AC(); } catch (e) { return null; }
         }
-        if (this.ctx.state === "suspended" && !this.backgroundMuted) { this.ctx.resume().catch(() => {}); }
+        this._resume();
         return this.ctx;
+    },
+
+    // Wakes a "suspended" or (iOS) "interrupted" context.
+    _resume() {
+        const ctx = this.ctx;
+        if (!ctx || ctx.state === "running" || ctx.state === "closed") return;
+        if (this.backgroundMuted || !UserGesture.has()) return;
+        ctx.resume().catch(() => {});
     },
 
     _tone(o, category) {
@@ -331,11 +360,15 @@ window.AudioManager = {
                 const p = this.music.play();
                 if (p && p.catch) p.catch(() => {});
             }
-            if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+            this._resume();
         }
     },
 
     init() {
+        // unlock on the first gesture, and recover after an interruption on later ones
+        const unlock = () => { this._ctx(); };
+        ["pointerdown", "pointerup", "keydown"].forEach((t) => window.addEventListener(t, unlock, true));
+
         Settings.onChange((key) => {
             if (["master", "music"].includes(key)) this.applyVolumes();
             if (["master", "dialogue"].includes(key) && this.voiceEl) this.voiceEl.volume = Math.min(1, Math.max(0, this.volume("dialogue")));
